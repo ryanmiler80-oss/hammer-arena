@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hammer Arena</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#83c9f4;font-family:Arial;color:white}
+#hud{position:fixed;top:14px;left:15px;z-index:5;font-size:18px;line-height:1.7;text-shadow:2px 2px 3px black;pointer-events:none}
+#crosshair{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;font-size:27px;text-shadow:1px 1px 3px black;pointer-events:none}
+#help{position:fixed;bottom:14px;left:15px;z-index:5;text-shadow:2px 2px 3px black;font-size:14px;pointer-events:none}
+#shopButton{position:fixed;right:18px;top:18px;z-index:10;padding:12px 20px;background:#e58b23;color:white;border:2px solid white;border-radius:8px;font-size:17px;cursor:pointer}
+#shop{display:none;position:fixed;z-index:20;top:50%;left:50%;transform:translate(-50%,-50%);width:min(540px,94vw);max-height:85vh;overflow:auto;background:#202a38;border:3px solid #f0a23a;border-radius:14px;padding:22px;box-shadow:0 0 35px #000}
+#shop h1{text-align:center;color:#ffbd55;margin-top:0}
+.shopItem{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#354457;margin:10px 0;padding:12px;border-radius:8px}
+.shopItem p{margin:5px 0;font-size:13px;color:#ddd}
+.shopItem button,.closeButton{background:#e58b23;border:0;border-radius:6px;padding:10px 13px;color:white;font-weight:bold;cursor:pointer;white-space:nowrap}
+#notice{position:fixed;top:85px;left:50%;transform:translateX(-50%);z-index:30;background:#111e;padding:11px 18px;border-radius:8px;display:none}
+#start{position:fixed;inset:0;z-index:40;background:#101923eF;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+#start h1{font-size:48px;color:#ffb13b;margin:0 0 10px}
+#start button{padding:15px 30px;background:#e58b23;border:0;border-radius:8px;color:white;font-size:20px;cursor:pointer}
+#paymentNote{font-size:12px;color:#bbb;margin-top:15px}
+#pauseLabel{display:none;position:fixed;top:15px;left:50%;transform:translateX(-50%);z-index:15;background:#172333dd;padding:8px 16px;border-radius:8px}
+</style>
+</head>
+<body>
+
+<div id="hud">
+  ❤️ Health: <span id="health">100</span><br>
+  💰 Cash: $<span id="cash">1000</span><br>
+  ☠️ Kills: <span id="kills">0</span><br>
+  🔨 Hammer damage: <span id="damage">25</span>
+</div>
+
+<div id="crosshair">+</div>
+<div id="help">WASD: Move | Mouse: Look | Click: Swing | Shift: Sprint | E: Shop</div>
+<div id="pauseLabel">⏸ GAME PAUSED — SHOP OPEN</div>
+<button id="shopButton">🛒 SHOP (E)</button>
+<div id="notice"></div>
+
+<div id="shop">
+  <h1>🛒 ARENA SHOP</h1>
+  <p style="text-align:center">Your cash: $<span id="shopCash">1000</span></p>
+
+  <h3>In-game upgrades</h3>
+
+  <div class="shopItem">
+    <div><b>🔨 Heavy Hammer</b><p>Increase damage by 15.</p></div>
+    <button onclick="buyUpgrade('damage',300)">Buy $300</button>
+  </div>
+
+  <div class="shopItem">
+    <div><b>❤️ Health Pack</b><p>Restore 40 health.</p></div>
+    <button onclick="buyUpgrade('health',150)">Buy $150</button>
+  </div>
+
+  <div class="shopItem">
+    <div><b>⚡ Speed Boost</b><p>Increase movement speed.</p></div>
+    <button onclick="buyUpgrade('speed',250)">Buy $250</button>
+  </div>
+
+  <div class="shopItem">
+    <div><b>💥 Super Hammer</b><p>Increase damage by 50.</p></div>
+    <button onclick="buyUpgrade('super',800)">Buy $800</button>
+  </div>
+
+  <h3>Real-money shop</h3>
+  <p>Example prices. Real payments are not connected yet.</p>
+
+  <div class="shopItem">
+    <div><b>💰 2,000 Cash</b><p>Example price: £1.99</p></div>
+    <button onclick="realPurchase('2,000 Cash')">Buy</button>
+  </div>
+
+  <div class="shopItem">
+    <div><b>💰 10,000 Cash</b><p>Example price: £4.99</p></div>
+    <button onclick="realPurchase('10,000 Cash')">Buy</button>
+  </div>
+
+  <div class="shopItem">
+    <div><b>👑 Golden Hammer</b><p>Exclusive hammer skin. Example: £2.99</p></div>
+    <button onclick="realPurchase('Golden Hammer')">Buy</button>
+  </div>
+
+  <p id="paymentNote">
+    Demo only: these buttons do not charge money. Actual purchases need a secure payment provider and server verification.
+  </p>
+  <br>
+  <button class="closeButton" onclick="closeShop()">Close shop</button>
+</div>
+
+<div id="start">
+  <h1>HAMMER ARENA</h1>
+  <p>Fight enemies, earn cash and upgrade your hammer!</p>
+  <p>You start with $1,000.</p>
+  <button id="startButton">PLAY GAME</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene,camera,renderer,clock;
+let enemies=[];
+let enemyBullets=[];
+let keys={};
+
+let health=100;
+let cash=1000;
+let kills=0;
+let hammerDamage=25;
+let moveSpeed=7;
+
+let gameStarted=false;
+let shopOpen=false;
+let swinging=false;
+let swingTime=0;
+let yaw=0;
+let pitch=0;
+let weapon;
+let noticeTimer;
+
+const $=id=>document.getElementById(id);
+
+function mat(color,metalness=0){
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness:0.7,
+    metalness
+  });
+}
+
+function makeBox(parent,w,h,d,color,x,y,z,metalness=0){
+  const mesh=new THREE.Mesh(
+    new THREE.BoxGeometry(w,h,d),
+    mat(color,metalness)
+  );
+  mesh.position.set(x,y,z);
+  mesh.castShadow=true;
+  mesh.receiveShadow=true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function makeCylinder(parent,r1,r2,length,color,x,y,z){
+  const mesh=new THREE.Mesh(
+    new THREE.CylinderGeometry(r1,r2,length,14),
+    mat(color)
+  );
+  mesh.position.set(x,y,z);
+  mesh.castShadow=true;
+  parent.add(mesh);
+  return mesh;
+}
+
+// ARENA
+function makeArena(){
+  scene.background=new THREE.Color(0x83c9f4);
+  scene.fog=new THREE.Fog(0x83c9f4,55,115);
+
+  scene.add(new THREE.HemisphereLight(0xffffff,0x777777,2));
+
+  const sun=new THREE.DirectionalLight(0xffffff,2);
+  sun.position.set(-15,30,10);
+  sun.castShadow=true;
+  scene.add(sun);
+
+  const floor=new THREE.Mesh(
+    new THREE.PlaneGeometry(120,120),
+    mat(0x777b7d)
+  );
+  floor.rotation.x=-Math.PI/2;
+  floor.receiveShadow=true;
+  scene.add(floor);
+
+  const grid=new THREE.GridHelper(120,60,0x44494c,0x555b5e);
+  grid.position.y=0.01;
+  scene.add(grid);
+
+  const building=makeBox(scene,22,12,8,0xe58a32,0,6,-27);
+  building.material.wireframe=true;
+  building.material.transparent=true;
+  building.material.opacity=0.75;
+
+  makeBox(scene,120,8,1,0xb86a2e,0,4,-58);
+  makeBox(scene,1,8,120,0xb86a2e,-58,4,0);
+  makeBox(scene,1,8,120,0xb86a2e,58,4,0);
+}
+
+// PLAYER HAMMER
+function makeHammer(){
+  const group=new THREE.Group();
+
+  // Attach to camera so it follows the player's view
+  camera.add(group);
+
+  // Position in the bottom-right of the screen
+  group.position.set(0.66,-0.2,-1.25);
+
+  // Long wooden handle
+  makeCylinder(
+    group,
+    0.055,0.075,0.88,
+    0x9b4935,
+    0,-0.46,0
+  );
+
+  // Dark grip at the bottom
+  makeCylinder(
+    group,
+    0.075,0.075,0.24,
+    0x24272b,
+    0,-0.83,0
+  );
+
+  // Metal hammer head
+  makeBox(
+    group,1.05,0.4,0.46,
+    0x626a72,0,0.08,0,0.7
+  );
+
+  // Flat metal faces on both ends
+  makeBox(
+    group,0.14,0.45,0.5,
+    0x343a42,-0.58,0.08,0,0.8
+  );
+
+  makeBox(
+    group,0.14,0.45,0.5,
+    0x343a42,0.58,0.08,0,0.8
+  );
+
+  // Red collar connecting the head to the handle
+  makeBox(
+    group,0.24,0.27,0.5,
+    0xb84a3c,0,-0.16,0
+  );
+
+  return group;
+}
+
+// ENEMIES
+function makeEnemy(x,z){
+  const enemy=new THREE.Group();
+  enemy.position.set(x,0,z);
+
+  // Legs
+  makeBox(enemy,0.25,0.75,0.3,0x6a9ec0,-0.18,0.42,0);
+  makeBox(enemy,0.25,0.75,0.3,0x6a9ec0,0.18,0.42,0);
+
+  // Shoes
+  makeBox(enemy,0.28,0.16,0.42,0x202124,-0.18,0.08,0.04);
+  makeBox(enemy,0.28,0.16,0.42,0x202124,0.18,0.08,0.04);
+
+  // Shirt and vest
+  makeBox(enemy,0.8,0.85,0.38,0xe5e5df,0,1.23,0);
+  makeBox(enemy,0.55,0.8,0.42,0x25282c,0,1.23,-0.015);
+  makeBox(enemy,0.85,0.12,0.43,0x17191c,0,0.83,0);
+
+  // Arms
+  makeBox(enemy,0.2,0.7,0.23,0xe5e5df,-0.52,1.25,0);
+  makeBox(enemy,0.2,0.7,0.23,0xe5e5df,0.52,1.25,0);
+  makeBox(enemy,0.17,0.2,0.2,0xd8a77c,-0.52,0.85,0);
+  makeBox(enemy,0.17,0.2,0.2,0xd8a77c,0.52,0.85,0);
+
+  // Head and hair
+  makeBox(enemy,0.48,0.55,0.42,0xd8a77c,0,1.94,0);
+  makeBox(enemy,0.5,0.18,0.46,0x25201c,0,2.2,0);
+  makeBox(enemy,0.52,0.12,0.45,0x25201c,0,2.08,-0.03);
+
+  // Eyes
+  makeBox(enemy,0.06,0.055,0.025,0x171717,-0.11,1.98,-0.22);
+  makeBox(enemy,0.06,0.055,0.025,0x171717,0.11,1.98,-0.22);
+
+  // Gun
+  makeBox(enemy,0.16,0.16,0.75,0x252a30,0.42,1.12,-0.48);
+  makeBox(enemy,0.12,0.28,0.16,0x15181b,0.42,0.92,-0.35);
+
+  enemy.userData={
+    hp:100,
+    shootTimer:1+Math.random()*2
+  };
+
+  scene.add(enemy);
+  enemies.push(enemy);
+}
+
+function spawnEnemies(){
+  for(let i=0;i<8;i++){
+    makeEnemy(
+      (Math.random()-0.5)*38,
+      -8-Math.random()*35
+    );
+  }
+}
+
+// ENEMY BULLETS
+function makeBullet(position,direction){
+  const bullet=new THREE.Mesh(
+    new THREE.SphereGeometry(0.11,8,8),
+    mat(0xff3b22)
+  );
+
+  bullet.position.copy(position);
+  scene.add(bullet);
+
+  const velocity=direction.clone()
+    .normalize()
+    .multiplyScalar(17);
+
+  enemyBullets.push({
+    mesh:bullet,
+    velocity:velocity,
+    life:3
+  });
+}
+
+function updateEnemies(dt){
+  for(let i=0;i<enemies.length;i++){
+    const e=enemies[i];
+
+    const toPlayer=new THREE.Vector3(
+      camera.position.x-e.position.x,
+      0,
+      camera.position.z-e.position.z
+    );
+
+    const distance=toPlayer.length();
+
+    if(distance>7){
+      toPlayer.normalize();
+      e.position.addScaledVector(toPlayer,dt*1.1);
+    }
+
+    e.lookAt(camera.position.x,1,camera.position.z);
+
+    e.userData.shootTimer-=dt;
+
+    if(e.userData.shootTimer<=0 && distance<38){
+      e.userData.shootTimer=1.7+Math.random()*1.1;
+
+      const start=e.position.clone()
+        .add(new THREE.Vector3(0,1.2,0));
+
+      const target=camera.position.clone();
+      target.y-=0.2;
+
+      makeBullet(start,target.sub(start));
+    }
+  }
+}
+
+function updateBullets(dt){
+  for(let i=enemyBullets.length-1;i>=0;i--){
+    const b=enemyBullets[i];
+
+    b.mesh.position.addScaledVector(b.velocity,dt);
+    b.life-=dt;
+
+    if(b.life<=0){
+      scene.remove(b.mesh);
+      enemyBullets.splice(i,1);
+      continue;
+    }
+
+    if(b.mesh.position.distanceTo(camera.position)<0.65){
+      health-=10;
+      updateHUD();
+
+      scene.remove(b.mesh);
+      enemyBullets.splice(i,1);
+
+      if(health<=0){
+        gameOver();
+        return;
+      }
+    }
+  }
+}
+
+// HAMMER ATTACK
+function swingHammer(){
+  if(!gameStarted||shopOpen||swinging)return;
+
+  swinging=true;
+  swingTime=0;
+
+  const forward=new THREE.Vector3();
+  camera.getWorldDirection(forward);
+
+  const origin=camera.position.clone();
+
+  for(let i=enemies.length-1;i>=0;i--){
+    const e=enemies[i];
+
+    const target=e.position.clone()
+      .add(new THREE.Vector3(0,1,0));
+
+    const diff=target.sub(origin);
+    const distance=diff.length();
+    const angle=forward.angleTo(diff.normalize());
+
+    if(distance<4.5 && angle<0.9){
+      e.userData.hp-=hammerDamage;
+
+      if(e.userData.hp<=0){
+        scene.remove(e);
+        enemies.splice(i,1);
+
+        kills++;
+        cash+=100;
+        updateHUD();
+
+        if(enemies.length<5){
+          makeEnemy(
+            (Math.random()-0.5)*40,
+            -10-Math.random()*35
+          );
+        }
+      }
+    }
+  }
+}
+
+function updateHammer(dt){
+  if(!swinging)return;
+
+  swingTime+=dt;
+  const t=Math.min(swingTime/0.32,1);
+
+  // Swing the hammer down and across
+  weapon.rotation.x=-Math.sin(t*Math.PI)*1.5;
+  weapon.rotation.z=-Math.sin(t*Math.PI)*0.75;
+
+  if(t>=1){
+    swinging=false;
+    weapon.rotation.set(0,0,0);
+    weapon.position.set(0.66,-0.2,-1.25);
+  }
+}
+
+// PLAYER MOVEMENT
+function updatePlayer(dt){
+  const forward=new THREE.Vector3();
+  camera.getWorldDirection(forward);
+  forward.y=0;
+  forward.normalize();
+
+  const right=new THREE.Vector3()
+    .crossVectors(forward,new THREE.Vector3(0,1,0))
+    .normalize();
+
+  const move=new THREE.Vector3();
+
+  if(keys.KeyW)move.add(forward);
+  if(keys.KeyS)move.sub(forward);
+  if(keys.KeyD)move.add(right);
+  if(keys.KeyA)move.sub(right);
+
+  if(move.length()>0){
+    move.normalize();
+
+    const speed=moveSpeed*(keys.ShiftLeft?1.55:1);
+    camera.position.addScaledVector(move,speed*dt);
+  }
+
+  camera.position.x=Math.max(-54,Math.min(54,camera.position.x));
+  camera.position.z=Math.max(-54,Math.min(54,camera.position.z));
+  camera.position.y=1.7;
+}
+
+// HUD
+function updateHUD(){
+  $("health").textContent=Math.max(0,Math.round(health));
+  $("cash").textContent=cash;
+  $("kills").textContent=kills;
+  $("damage").textContent=hammerDamage;
+  $("shopCash").textContent=cash;
+}
+
+function notice(message){
+  const n=$("notice");
+  n.textContent=message;
+  n.style.display="block";
+
+  clearTimeout(noticeTimer);
+  noticeTimer=setTimeout(()=>{
+    n.style.display="none";
+  },2200);
+}
+
+// SHOP
+function buyUpgrade(type,price){
+  if(cash<price){
+    notice("Not enough cash!");
+    return;
+  }
+
+  cash-=price;
+
+  if(type==="damage"){
+    hammerDamage+=15;
+    notice("Hammer damage upgraded!");
+  }
+
+  if(type==="health"){
+    health=Math.min(100,health+40);
+    notice("Health restored!");
+  }
+
+  if(type==="speed"){
+    moveSpeed+=1.5;
+    notice("Speed upgraded!");
+  }
+
+  if(type==="super"){
+    hammerDamage+=50;
+    notice("Super hammer purchased!");
+  }
+
+  updateHUD();
+}
+
+function realPurchase(item){
+  alert(
+    "Demo purchase: "+item+
+    "\n\nNo payment has been taken. Real payments need a secure payment provider and server verification."
+  );
+}
+
+function openShop(){
+  if(!gameStarted||shopOpen)return;
+
+  shopOpen=true;
+
+  $("shop").style.display="block";
+  $("pauseLabel").style.display="block";
+  $("shopCash").textContent=cash;
+
+  // Release mouse so the player can use the shop
+  if(document.pointerLockElement){
+    document.exitPointerLock();
+  }
+}
+
+function closeShop(){
+  shopOpen=false;
+
+  $("shop").style.display="none";
+  $("pauseLabel").style.display="none";
+
+  // Resume mouse control
+  if(gameStarted){
+    renderer.domElement.requestPointerLock?.();
+  }
+}
+
+// GAME OVER
+function gameOver(){
+  gameStarted=false;
+  shopOpen=false;
+
+  document.exitPointerLock?.();
+
+  $("shop").style.display="none";
+  $("pauseLabel").style.display="none";
+
+  $("start").style.display="flex";
+  $("start").innerHTML=
+    "<h1>GAME OVER</h1>"+
+    "<p>You got "+kills+" kills!</p>"+
+    "<button onclick='location.reload()'>PLAY AGAIN</button>";
+}
+
+// MAIN LOOP
+function animate(){
+  requestAnimationFrame(animate);
+
+  const dt=Math.min(clock.getDelta(),0.04);
+
+  // IMPORTANT:
+  // All gameplay updates are paused while the shop is open.
+  // This freezes enemies, shooting, bullets, movement and hammer swings.
+  if(gameStarted && !shopOpen){
+    updatePlayer(dt);
+    updateEnemies(dt);
+    updateBullets(dt);
+    updateHammer(dt);
+  }
+
+  renderer.render(scene,camera);
+}
+
+// START GAME
+function init(){
+  scene=new THREE.Scene();
+
+  camera=new THREE.PerspectiveCamera(
+    75,
+    innerWidth/innerHeight,
+    0.1,
+    200
+  );
+
+  camera.position.set(0,1.7,8);
+
+  // IMPORTANT FIX:
+  // The camera must be in the scene for its attached hammer to render.
+  scene.add(camera);
+
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(innerWidth,innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.shadowMap.enabled=true;
+  document.body.appendChild(renderer.domElement);
+
+  clock=new THREE.Clock();
+
+  makeArena();
+
+  // Create hammer after camera has been added to scene
+  weapon=makeHammer();
+
+  spawnEnemies();
+
+  $("startButton").onclick=()=>{
+    gameStarted=true;
+    $("start").style.display="none";
+    renderer.domElement.requestPointerLock?.();
+  };
+
+  $("shopButton").onclick=()=>{
+    if(shopOpen)closeShop();
+    else openShop();
+  };
+
+  document.addEventListener("keydown",e=>{
+    keys[e.code]=true;
+
+    if(e.code==="KeyE"){
+      if(shopOpen)closeShop();
+      else openShop();
+    }
+  });
+
+  document.addEventListener("keyup",e=>{
+    keys[e.code]=false;
+  });
+
+  document.addEventListener("mousemove",e=>{
+    if(
+      !gameStarted||
+      shopOpen||
+      document.pointerLockElement!==renderer.domElement
+    )return;
+
+    yaw-=e.movementX*0.002;
+    pitch-=e.movementY*0.002;
+
+    pitch=Math.max(-1.45,Math.min(1.45,pitch));
+
+    camera.rotation.order="YXZ";
+    camera.rotation.y=yaw;
+    camera.rotation.x=pitch;
+  });
+
+  document.addEventListener("mousedown",e=>{
+    if(
+      e.button===0&&
+      gameStarted&&
+      !shopOpen&&
+      document.pointerLockElement===renderer.domElement
+    ){
+      swingHammer();
+    }
+  });
+
+  window.addEventListener("resize",()=>{
+    camera.aspect=innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+  });
+
+  updateHUD();
+  animate();
+}
+
+init();
+</script>
+</body>
+</html>
